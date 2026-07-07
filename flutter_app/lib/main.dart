@@ -20,6 +20,21 @@ class MyApp extends StatelessWidget {
       theme: ThemeData(
         primarySwatch: Colors.blue,
         useMaterial3: true,
+        // App is dark-background throughout — the default Material scrollbar
+        // is a dark thumb that's nearly invisible against it. Light thumb +
+        // always-visible so every scrollable page (not just this one) is easy
+        // to see and grab.
+        scrollbarTheme: ScrollbarThemeData(
+          thumbVisibility: const WidgetStatePropertyAll(true),
+          thumbColor:
+              WidgetStatePropertyAll(Colors.white.withValues(alpha: .55)),
+          trackColor:
+              WidgetStatePropertyAll(Colors.white.withValues(alpha: .08)),
+          trackBorderColor:
+              WidgetStatePropertyAll(Colors.white.withValues(alpha: .08)),
+          thickness: const WidgetStatePropertyAll(8),
+          radius: const Radius.circular(8),
+        ),
       ),
       initialRoute: '/',
       routes: {

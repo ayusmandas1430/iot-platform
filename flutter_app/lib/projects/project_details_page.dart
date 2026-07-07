@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../code_editor/code_editor_page.dart';
+import '../microcontrollers/sketch_parser.dart';
 import '../services/github_api.dart';
 
 // ── Data passed from dashboard ─────────────────────────────────────────────
@@ -43,50 +44,117 @@ class ProjectDetailsPage extends StatefulWidget {
 // ── Mock content generators ────────────────────────────────────────────────
 
 const _fileSets = <String, List<Map<String, String>>>{
-  'Security':   [{'name': 'main.ino',           'ver': 'v2.1.0', 'size': '4.2 KB'},
-                 {'name': 'face_detect.cpp',     'ver': 'v1.3.0', 'size': '18.7 KB'},
-                 {'name': 'alert_logic.h',       'ver': 'v2.0.1', 'size': '2.8 KB'},
-                 {'name': 'config.h',            'ver': 'v1.0.0', 'size': '1.1 KB'}],
-  'Healthcare': [{'name': 'main.ino',            'ver': 'v3.0.0', 'size': '5.6 KB'},
-                 {'name': 'ecg_reader.cpp',      'ver': 'v2.1.0', 'size': '12.3 KB'},
-                 {'name': 'ble_comm.cpp',        'ver': 'v1.5.0', 'size': '7.8 KB'},
-                 {'name': 'config.h',            'ver': 'v1.0.0', 'size': '1.2 KB'}],
-  'default':    [{'name': 'main.ino',            'ver': 'v1.2.0', 'size': '3.1 KB'},
-                 {'name': 'sensor_logic.cpp',    'ver': 'v2.0.0', 'size': '8.4 KB'},
-                 {'name': 'wifi_handler.cpp',    'ver': 'v1.1.0', 'size': '5.2 KB'},
-                 {'name': 'config.h',            'ver': 'v1.0.0', 'size': '1.0 KB'}],
+  'Security': [
+    {'name': 'main.ino', 'ver': 'v2.1.0', 'size': '4.2 KB'},
+    {'name': 'face_detect.cpp', 'ver': 'v1.3.0', 'size': '18.7 KB'},
+    {'name': 'alert_logic.h', 'ver': 'v2.0.1', 'size': '2.8 KB'},
+    {'name': 'config.h', 'ver': 'v1.0.0', 'size': '1.1 KB'}
+  ],
+  'Healthcare': [
+    {'name': 'main.ino', 'ver': 'v3.0.0', 'size': '5.6 KB'},
+    {'name': 'ecg_reader.cpp', 'ver': 'v2.1.0', 'size': '12.3 KB'},
+    {'name': 'ble_comm.cpp', 'ver': 'v1.5.0', 'size': '7.8 KB'},
+    {'name': 'config.h', 'ver': 'v1.0.0', 'size': '1.2 KB'}
+  ],
+  'default': [
+    {'name': 'main.ino', 'ver': 'v1.2.0', 'size': '3.1 KB'},
+    {'name': 'sensor_logic.cpp', 'ver': 'v2.0.0', 'size': '8.4 KB'},
+    {'name': 'wifi_handler.cpp', 'ver': 'v1.1.0', 'size': '5.2 KB'},
+    {'name': 'config.h', 'ver': 'v1.0.0', 'size': '1.0 KB'}
+  ],
 };
 
 const _hwSets = <String, Map<String, List<String>>>{
-  'Security':      {'MCU': ['ESP32-WROVER','Raspberry Pi 4'], 'Sensors': ['Camera OV2640','PIR HC-SR501','Ultrasonic HC-SR04'], 'Actuators': ['Buzzer','Relay 5V','LED Strip WS2812']},
-  'Healthcare':    {'MCU': ['ESP32-S3','Arduino Nano 33 BLE'], 'Sensors': ['MAX30100 SpO2','ECG AD8232','DS18B20 Temp'], 'Actuators': ['OLED Display','Buzzer','LED Indicator']},
-  'Automation':    {'MCU': ['ESP32-WROOM','NodeMCU'], 'Sensors': ['DHT22','PIR Motion','LDR'], 'Actuators': ['Relay Board','Servo SG90','RGB LED']},
-  'Traffic':       {'MCU': ['Raspberry Pi 4','ESP32-S3'], 'Sensors': ['Camera','IR Sensor','Radar'], 'Actuators': ['Signal LED','Display Panel','Buzzer']},
-  'Environment':   {'MCU': ['ESP32-C3','Arduino Pro Mini'], 'Sensors': ['MQ-135 Air','Turbidity','pH Sensor'], 'Actuators': ['LCD 16x2','GSM Module','LED Bar']},
-  'Air Quality':   {'MCU': ['ESP32-WROOM','LOLIN D32'], 'Sensors': ['MQ-135 AQI','MQ-7 CO','Dust PM2.5'], 'Actuators': ['OLED SSD1306','Buzzer','NeoPixel']},
-  'Energy':        {'MCU': ['ESP32-S2','Arduino Due'], 'Sensors': ['CT Sensor SCT-013','Voltage Divider','INA219'], 'Actuators': ['LCD I2C','Relay Module','LED Display']},
-  'default':       {'MCU': ['ESP32-WROOM-32','Arduino Nano'], 'Sensors': ['DHT11 Temp/Humid','LDR Light','HC-SR04 Ultrasonic'], 'Actuators': ['OLED 0.96"','Relay 5V','Buzzer Active']},
+  'Security': {
+    'MCU': ['ESP32-WROVER', 'Raspberry Pi 4'],
+    'Sensors': ['Camera OV2640', 'PIR HC-SR501', 'Ultrasonic HC-SR04'],
+    'Actuators': ['Buzzer', 'Relay 5V', 'LED Strip WS2812']
+  },
+  'Healthcare': {
+    'MCU': ['ESP32-S3', 'Arduino Nano 33 BLE'],
+    'Sensors': ['MAX30100 SpO2', 'ECG AD8232', 'DS18B20 Temp'],
+    'Actuators': ['OLED Display', 'Buzzer', 'LED Indicator']
+  },
+  'Automation': {
+    'MCU': ['ESP32-WROOM', 'NodeMCU'],
+    'Sensors': ['DHT22', 'PIR Motion', 'LDR'],
+    'Actuators': ['Relay Board', 'Servo SG90', 'RGB LED']
+  },
+  'Traffic': {
+    'MCU': ['Raspberry Pi 4', 'ESP32-S3'],
+    'Sensors': ['Camera', 'IR Sensor', 'Radar'],
+    'Actuators': ['Signal LED', 'Display Panel', 'Buzzer']
+  },
+  'Environment': {
+    'MCU': ['ESP32-C3', 'Arduino Pro Mini'],
+    'Sensors': ['MQ-135 Air', 'Turbidity', 'pH Sensor'],
+    'Actuators': ['LCD 16x2', 'GSM Module', 'LED Bar']
+  },
+  'Air Quality': {
+    'MCU': ['ESP32-WROOM', 'LOLIN D32'],
+    'Sensors': ['MQ-135 AQI', 'MQ-7 CO', 'Dust PM2.5'],
+    'Actuators': ['OLED SSD1306', 'Buzzer', 'NeoPixel']
+  },
+  'Energy': {
+    'MCU': ['ESP32-S2', 'Arduino Due'],
+    'Sensors': ['CT Sensor SCT-013', 'Voltage Divider', 'INA219'],
+    'Actuators': ['LCD I2C', 'Relay Module', 'LED Display']
+  },
+  'default': {
+    'MCU': ['ESP32-WROOM-32', 'Arduino Nano'],
+    'Sensors': ['DHT11 Temp/Humid', 'LDR Light', 'HC-SR04 Ultrasonic'],
+    'Actuators': ['OLED 0.96"', 'Relay 5V', 'Buzzer Active']
+  },
 };
 
 const _activityLog = [
-  {'action': 'Pushed 3 commits',        'who': 'Abhilash', 'time': '2h ago',  'icon': 'upload'},
-  {'action': 'Updated sensor_logic.cpp','who': 'Abhilash', 'time': '5h ago',  'icon': 'edit'},
-  {'action': 'Flashed to ESP32-S3',     'who': 'System',   'time': '1d ago',  'icon': 'flash'},
-  {'action': 'Created branch dev/v2',   'who': 'Abhilash', 'time': '2d ago',  'icon': 'branch'},
-  {'action': 'Merged pull request #4',  'who': 'Abhilash', 'time': '3d ago',  'icon': 'merge'},
-  {'action': 'Initial commit',          'who': 'Abhilash', 'time': '2w ago',  'icon': 'rocket'},
+  {
+    'action': 'Pushed 3 commits',
+    'who': 'Abhilash',
+    'time': '2h ago',
+    'icon': 'upload'
+  },
+  {
+    'action': 'Updated sensor_logic.cpp',
+    'who': 'Abhilash',
+    'time': '5h ago',
+    'icon': 'edit'
+  },
+  {
+    'action': 'Flashed to ESP32-S3',
+    'who': 'System',
+    'time': '1d ago',
+    'icon': 'flash'
+  },
+  {
+    'action': 'Created branch dev/v2',
+    'who': 'Abhilash',
+    'time': '2d ago',
+    'icon': 'branch'
+  },
+  {
+    'action': 'Merged pull request #4',
+    'who': 'Abhilash',
+    'time': '3d ago',
+    'icon': 'merge'
+  },
+  {
+    'action': 'Initial commit',
+    'who': 'Abhilash',
+    'time': '2w ago',
+    'icon': 'rocket'
+  },
 ];
 
 // ── Page state ─────────────────────────────────────────────────────────────
 
 class _ProjectDetailsPageState extends State<ProjectDetailsPage>
     with TickerProviderStateMixin {
-  late final TabController _tabs =
-      TabController(length: 4, vsync: this);
+  late final TabController _tabs = TabController(length: 4, vsync: this);
 
-  late final AnimationController _heroCtrl =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 700))
-        ..forward();
+  late final AnimationController _heroCtrl = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 700))
+    ..forward();
   late final Animation<double> _heroFade =
       CurvedAnimation(parent: _heroCtrl, curve: Curves.easeOut);
 
@@ -100,46 +168,116 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
   String? _readingsError;
   List<Map<String, dynamic>> _readings = [];
 
-  final List<String> _availableBoards = [
+  // Hardware auto-detected from a parsed .ino/.py file (see sketch_parser.dart).
+  // Null means "show the project's default mock hardware".
+  ParsedSketch? _detectedHardware;
+  String? _detectedFromFile;
+  bool _hwDetectBusy = false;
+
+  // Used only if the backend/boards endpoint can't be reached (e.g. arduino-cli
+  // is still being auto-installed on first run).
+  static const List<String> _fallbackBoards = [
     'Arduino Uno',
     'Arduino Mega 2560',
     'Arduino Nano',
     'ESP32 Dev Module',
   ];
-  final List<String> _availablePorts = [
-    'COM3',
-    'COM4',
-    'COM5',
-    '/dev/ttyUSB0',
-  ];
+
+  List<String> _availableBoards = [];
+  List<String> _availablePorts = [];
   String? _selectedBoard;
   String? _selectedPort;
+  Timer? _portsTimer;
 
   @override
   void initState() {
     super.initState();
-    _selectedBoard = _availableBoards.first;
-    _selectedPort = _availablePorts.first;
+    _loadBoards();
+    _loadPorts();
     _loadReadings();
     _readingsTimer = Timer.periodic(
       const Duration(seconds: 3),
       (_) => _loadReadings(silent: true),
+    );
+    // Re-poll detected ports so a freshly plugged-in USB board is picked up
+    // automatically, the same way Windows Device Manager would show it.
+    _portsTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _loadPorts(),
     );
   }
 
   @override
   void dispose() {
     _readingsTimer?.cancel();
+    _portsTimer?.cancel();
     _tabs.dispose();
     _heroCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadBoards() async {
+    try {
+      final res = await http
+          .get(Uri.parse('${GithubApi.baseUrl}/arduino/boards'))
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final boards = (data['boards'] as List)
+            .map((b) => (b as Map)['name'] as String)
+            .toList();
+        if (!mounted) return;
+        setState(() {
+          _availableBoards = boards.isNotEmpty ? boards : _fallbackBoards;
+          _selectedBoard ??= _availableBoards.first;
+        });
+        return;
+      }
+    } catch (_) {
+      // backend unreachable — fall through to the fallback list below
+    }
+    if (!mounted) return;
+    setState(() {
+      if (_availableBoards.isEmpty) _availableBoards = _fallbackBoards;
+      _selectedBoard ??= _availableBoards.first;
+    });
+  }
+
+  Future<void> _loadPorts() async {
+    try {
+      final res = await http
+          .get(Uri.parse('${GithubApi.baseUrl}/arduino/ports'))
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final ports = (data['ports'] as List)
+            .map((p) => (p as Map)['port'] as String)
+            .toList();
+        if (!mounted) return;
+        setState(() {
+          final previousSelection = _selectedPort;
+          _availablePorts = ports;
+          if (ports.isEmpty) {
+            _selectedPort = null;
+          } else if (previousSelection == null ||
+              !ports.contains(previousSelection)) {
+            // Newly detected (or first) port — auto-assign it, mirroring the
+            // COM port Windows Device Manager assigns when the USB board is plugged in.
+            _selectedPort = ports.first;
+          }
+        });
+      }
+    } catch (_) {
+      // Keep the last known ports — USB enumeration can be momentarily unavailable.
+    }
   }
 
   void _toast(String message, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(message),
-      backgroundColor: isError ? const Color(0xFFFF4D6D) : const Color(0xFF06D6A0),
+      backgroundColor:
+          isError ? const Color(0xFFFF4D6D) : const Color(0xFF06D6A0),
     ));
   }
 
@@ -162,8 +300,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
               onPressed: () => Navigator.pop(ctx, controller.text.trim()),
               child: const Text('Connect')),
@@ -255,7 +392,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
         fileName: file.name,
         message: 'Update ${widget.abbr} files from IoT Platform',
       );
-      _toast('Pushed ${res['filesPushed']} file(s) · commit ${res['commitSha']?.toString().substring(0, 7)}');
+      _toast(
+          'Pushed ${res['filesPushed']} file(s) · commit ${res['commitSha']?.toString().substring(0, 7)}');
     } catch (e) {
       _toast('Push failed: $e', isError: true);
     } finally {
@@ -265,8 +403,70 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
 
   List<Map<String, String>> get _files =>
       _fileSets[widget.category] ?? _fileSets['default']!;
-  Map<String, List<String>> get _hw =>
-      _hwSets[widget.category] ?? _hwSets['default']!;
+
+  Map<String, List<String>> get _hw {
+    final detected = _detectedHardware;
+    if (detected == null) return _hwSets[widget.category] ?? _hwSets['default']!;
+    final sensors = <String>{};
+    final actuators = <String>{};
+    for (final a in detected.assignments) {
+      if (a.inferredPower) continue;
+      switch (a.tag) {
+        case 'Sensor':
+          sensors.add(a.componentName);
+          break;
+        case 'Actuator':
+        case 'Output':
+          actuators.add(a.componentName);
+          break;
+      }
+    }
+    return {
+      'MCU': ['${detected.family} ${detected.model}'],
+      'Sensors': sensors.toList(),
+      'Actuators': actuators.toList(),
+    };
+  }
+
+  List<String> get _connectivity {
+    final detected = _detectedHardware;
+    if (detected == null) return widget.tags;
+    final modules = detected.assignments
+        .where((a) => !a.inferredPower && a.tag == 'Module')
+        .map((a) => a.componentName)
+        .toSet()
+        .toList();
+    return modules.isEmpty ? widget.tags : modules;
+  }
+
+  Future<void> _detectHardwareFromFile(String path) async {
+    setState(() => _hwDetectBusy = true);
+    try {
+      final content = await GithubApi.fetchFile(widget.projectId, path);
+      final ext = path.contains('.') ? path.split('.').last.toLowerCase() : '';
+      final parsed = ext == 'py'
+          ? parsePySource(content, fileNameHint: path)
+          : parseInoSource(content, fileNameHint: path);
+      if (!mounted) return;
+      setState(() {
+        _detectedHardware = parsed;
+        _detectedFromFile = path;
+      });
+      _tabs.animateTo(1); // jump to Hardware tab
+      _toast('Hardware detected from $path');
+    } catch (e) {
+      _toast('Could not analyze $path: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _hwDetectBusy = false);
+    }
+  }
+
+  void _resetDetectedHardware() {
+    setState(() {
+      _detectedHardware = null;
+      _detectedFromFile = null;
+    });
+  }
 
   Future<void> _loadReadings({bool silent = false}) async {
     if (!silent) {
@@ -310,11 +510,10 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
       backgroundColor: const Color(0xFF060B18),
       body: Stack(children: [
         Positioned.fill(child: CustomPaint(painter: _GridPainter())),
+        Positioned(top: -120, right: -80, child: _orb(380, widget.accent, .09)),
         Positioned(
-            top: -120, right: -80,
-            child: _orb(380, widget.accent, .09)),
-        Positioned(
-            bottom: -160, left: -100,
+            bottom: -160,
+            left: -100,
             child: _orb(420, const Color(0xFF7B2FFF), .07)),
         FadeTransition(
           opacity: _heroFade,
@@ -341,9 +540,9 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
   // ── HEADER ─────────────────────────────────────────────────────────────────
   Widget _header() {
     final (statusColor, statusLabel) = switch (widget.status) {
-      'Active'      => (const Color(0xFF06D6A0), 'Active'),
+      'Active' => (const Color(0xFF06D6A0), 'Active'),
       'In Progress' => (const Color(0xFFFFB347), 'In Progress'),
-      _             => (const Color(0xFF7B2FFF), 'Planning'),
+      _ => (const Color(0xFF7B2FFF), 'Planning'),
     };
 
     return Container(
@@ -358,8 +557,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
             const Color(0xFF060B18),
           ],
         ),
-        border: Border(
-            bottom: BorderSide(color: Colors.white.withOpacity(.06))),
+        border:
+            Border(bottom: BorderSide(color: Colors.white.withOpacity(.06))),
       ),
       child: Row(children: [
         // back button
@@ -387,9 +586,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
             color: widget.accent.withOpacity(.18),
             border: Border.all(color: widget.accent.withOpacity(.4)),
             boxShadow: [
-              BoxShadow(
-                  color: widget.accent.withOpacity(.3),
-                  blurRadius: 16)
+              BoxShadow(color: widget.accent.withOpacity(.3), blurRadius: 16)
             ],
           ),
           child: Icon(widget.icon, color: widget.accent, size: 22),
@@ -397,9 +594,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
         const SizedBox(width: 14),
         // name block
         Expanded(
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Flexible(
                 child: Text(widget.projectName,
@@ -412,13 +608,11 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
               ),
               const SizedBox(width: 10),
               Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: widget.accent.withOpacity(.12),
                   borderRadius: BorderRadius.circular(5),
-                  border: Border.all(
-                      color: widget.accent.withOpacity(.25)),
+                  border: Border.all(color: widget.accent.withOpacity(.25)),
                 ),
                 child: Text(widget.abbr,
                     style: TextStyle(
@@ -431,30 +625,25 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
             const SizedBox(height: 5),
             Row(children: [
               Icon(Icons.category_rounded,
-                  size: 11,
-                  color: Colors.white.withOpacity(.35)),
+                  size: 11, color: Colors.white.withOpacity(.35)),
               const SizedBox(width: 4),
               Text(widget.category,
                   style: TextStyle(
-                      color: Colors.white.withOpacity(.45),
-                      fontSize: 12)),
+                      color: Colors.white.withOpacity(.45), fontSize: 12)),
               const SizedBox(width: 14),
               Icon(Icons.schedule_rounded,
-                  size: 11,
-                  color: Colors.white.withOpacity(.25)),
+                  size: 11, color: Colors.white.withOpacity(.25)),
               const SizedBox(width: 4),
               Text('Updated ${widget.updated}',
                   style: TextStyle(
-                      color: Colors.white.withOpacity(.3),
-                      fontSize: 12)),
+                      color: Colors.white.withOpacity(.3), fontSize: 12)),
             ]),
           ]),
         ),
         // status + progress
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
               color: statusColor.withOpacity(.12),
@@ -468,9 +657,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
                   shape: BoxShape.circle,
                   color: statusColor,
                   boxShadow: [
-                    BoxShadow(
-                        color: statusColor.withOpacity(.7),
-                        blurRadius: 5)
+                    BoxShadow(color: statusColor.withOpacity(.7), blurRadius: 5)
                   ],
                 ),
               ),
@@ -485,9 +672,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
           const SizedBox(height: 8),
           SizedBox(
             width: 160,
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text('${widget.progress}% complete',
                   style: TextStyle(
                       color: widget.accent,
@@ -499,8 +685,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
                 child: LinearProgressIndicator(
                   value: widget.progress / 100,
                   backgroundColor: Colors.white.withOpacity(.07),
-                  valueColor:
-                      AlwaysStoppedAnimation(widget.accent),
+                  valueColor: AlwaysStoppedAnimation(widget.accent),
                   minHeight: 5,
                 ),
               ),
@@ -522,8 +707,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
         _actionBtn(Icons.upload_rounded, 'Push', widget.accent,
             onTap: _githubBusy ? null : _pushToGithub),
         const SizedBox(width: 8),
-        _actionBtn(Icons.download_rounded, 'Pull',
-            Colors.white.withOpacity(.4),
+        _actionBtn(Icons.download_rounded, 'Pull', Colors.white.withOpacity(.4),
             onTap: _githubBusy ? null : _pullFromGithub),
       ]),
     );
@@ -534,8 +718,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
       GestureDetector(
         onTap: onTap,
         child: Container(
-          padding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(9),
             color: color.withOpacity(.1),
@@ -546,9 +729,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
             const SizedBox(width: 6),
             Text(label,
                 style: TextStyle(
-                    color: color,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600)),
+                    color: color, fontSize: 12, fontWeight: FontWeight.w600)),
           ]),
         ),
       );
@@ -582,13 +763,14 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
     required String? value,
     required List<String> items,
     required ValueChanged<String?> onChanged,
+    String emptyLabel = 'None detected',
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label,
-            style: TextStyle(
-                color: Colors.white.withOpacity(.45), fontSize: 10)),
+            style:
+                TextStyle(color: Colors.white.withOpacity(.45), fontSize: 10)),
         const SizedBox(height: 4),
         Container(
           height: 36,
@@ -598,23 +780,28 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: Colors.white.withOpacity(.08)),
           ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: value,
-              isExpanded: true,
-              dropdownColor: const Color(0xFF0D1B2E),
-              iconEnabledColor: Colors.white54,
-              style: const TextStyle(color: Colors.white, fontSize: 12),
-              items: items
-                  .map((item) => DropdownMenuItem(
-                        value: item,
-                        child: Text(item,
-                            style: const TextStyle(fontSize: 12)),
-                      ))
-                  .toList(),
-              onChanged: onChanged,
-            ),
-          ),
+          alignment: Alignment.centerLeft,
+          child: items.isEmpty
+              ? Text(emptyLabel,
+                  style: TextStyle(
+                      color: Colors.white.withOpacity(.3), fontSize: 12))
+              : DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: items.contains(value) ? value : null,
+                    isExpanded: true,
+                    dropdownColor: const Color(0xFF0D1B2E),
+                    iconEnabledColor: Colors.white54,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    items: items
+                        .map((item) => DropdownMenuItem(
+                              value: item,
+                              child: Text(item,
+                                  style: const TextStyle(fontSize: 12)),
+                            ))
+                        .toList(),
+                    onChanged: onChanged,
+                  ),
+                ),
         ),
       ],
     );
@@ -625,8 +812,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
         height: 46,
         decoration: BoxDecoration(
           color: const Color(0xFF0A1426),
-          border: Border(
-              bottom: BorderSide(color: Colors.white.withOpacity(.06))),
+          border:
+              Border(bottom: BorderSide(color: Colors.white.withOpacity(.06))),
         ),
         child: TabBar(
           controller: _tabs,
@@ -634,8 +821,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
           tabAlignment: TabAlignment.start,
           labelColor: widget.accent,
           unselectedLabelColor: Colors.white38,
-          labelStyle: const TextStyle(
-              fontSize: 12, fontWeight: FontWeight.w700),
+          labelStyle:
+              const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
           unselectedLabelStyle: const TextStyle(fontSize: 12),
           indicator: UnderlineTabIndicator(
             borderSide: BorderSide(color: widget.accent, width: 2),
@@ -662,9 +849,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
           final desc = _descCard();
           final stats = _statsCard();
           return wide
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(flex: 3, child: desc),
                   const SizedBox(width: 16),
                   Expanded(flex: 2, child: stats),
@@ -722,8 +907,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
         ]),
       );
 
-  Widget _statRow(
-      IconData icon, String label, String value, Color color) {
+  Widget _statRow(IconData icon, String label, String value, Color color) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(children: [
@@ -738,8 +922,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
         ),
         const SizedBox(width: 12),
         Text(label,
-            style: TextStyle(
-                color: Colors.white.withOpacity(.5), fontSize: 12)),
+            style:
+                TextStyle(color: Colors.white.withOpacity(.5), fontSize: 12)),
         const Spacer(),
         Text(value,
             style: const TextStyle(
@@ -758,17 +942,14 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
           runSpacing: 8,
           children: widget.tags.map((t) {
             return Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 13, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
               decoration: BoxDecoration(
                 color: widget.accent.withOpacity(.08),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                    color: widget.accent.withOpacity(.2)),
+                border: Border.all(color: widget.accent.withOpacity(.2)),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.memory_rounded,
-                    size: 12, color: widget.accent),
+                Icon(Icons.memory_rounded, size: 12, color: widget.accent),
                 const SizedBox(width: 6),
                 Text(t,
                     style: TextStyle(
@@ -813,7 +994,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
           else if (_readings.isEmpty)
             Text(
               'Post JSON to http://YOUR_COMPUTER_IP:5000/data or /api/realtime/readings.',
-              style: TextStyle(color: Colors.white.withOpacity(.35), fontSize: 12),
+              style:
+                  TextStyle(color: Colors.white.withOpacity(.35), fontSize: 12),
             )
           else
             ..._readings.map(_readingRow),
@@ -849,7 +1031,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
                     fontWeight: FontWeight.w700)),
           ),
           Text(ip,
-              style: TextStyle(color: Colors.white.withOpacity(.35), fontSize: 11)),
+              style: TextStyle(
+                  color: Colors.white.withOpacity(.35), fontSize: 11)),
         ]),
         const SizedBox(height: 8),
         Wrap(
@@ -874,7 +1057,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
         if (time.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(time,
-              style: TextStyle(color: Colors.white.withOpacity(.25), fontSize: 10)),
+              style: TextStyle(
+                  color: Colors.white.withOpacity(.25), fontSize: 10)),
         ],
       ]),
     );
@@ -909,9 +1093,8 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
           ),
           const SizedBox(width: 14),
           Expanded(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
                   _githubRepoUrl ??
                       'iot-platform / ${widget.abbr.toLowerCase()}',
@@ -925,8 +1108,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
                       ? 'Not connected · tap Connect to link a repo'
                       : 'Connected · ${widget.category} · IoT Platform',
                   style: TextStyle(
-                      color: Colors.white.withOpacity(.35),
-                      fontSize: 11)),
+                      color: Colors.white.withOpacity(.35), fontSize: 11)),
             ]),
           ),
           if (_githubRepoUrl == null)
@@ -953,8 +1135,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
           Icon(icon, size: 12, color: Colors.white38),
           const SizedBox(width: 6),
           Text(label,
-              style: const TextStyle(
-                  color: Colors.white38, fontSize: 11)),
+              style: const TextStyle(color: Colors.white38, fontSize: 11)),
         ]),
       );
 
@@ -962,44 +1143,77 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
   Widget _hardwareTab() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
-      child: LayoutBuilder(builder: (ctx, c) {
-        final wide = c.maxWidth > 700;
-        final cols = [
-          _hwSection('MCU / Board', _hw['MCU'] ?? [],
-              Icons.developer_board_rounded, const Color(0xFF00D4FF)),
-          _hwSection('Sensors', _hw['Sensors'] ?? [],
-              Icons.sensors_rounded, const Color(0xFF06D6A0)),
-          _hwSection('Actuators / Output', _hw['Actuators'] ?? [],
-              Icons.settings_rounded, const Color(0xFFFFD166)),
-          _hwSection('Connectivity', widget.tags,
-              Icons.wifi_rounded, const Color(0xFF7B2FFF)),
-        ];
-        if (wide) {
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (_detectedFromFile != null) ...[
+          _detectedFromBanner(),
+          const SizedBox(height: 16),
+        ],
+        LayoutBuilder(builder: (ctx, c) {
+          final wide = c.maxWidth > 700;
+          final cols = [
+            _hwSection('MCU / Board', _hw['MCU'] ?? [],
+                Icons.developer_board_rounded, const Color(0xFF00D4FF)),
+            _hwSection('Sensors', _hw['Sensors'] ?? [], Icons.sensors_rounded,
+                const Color(0xFF06D6A0)),
+            _hwSection('Actuators / Output', _hw['Actuators'] ?? [],
+                Icons.settings_rounded, const Color(0xFFFFD166)),
+            _hwSection('Connectivity', _connectivity, Icons.wifi_rounded,
+                const Color(0xFF7B2FFF)),
+          ];
+          if (wide) {
+            return Column(children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: cols[0]),
+                const SizedBox(width: 16),
+                Expanded(child: cols[1]),
+              ]),
+              const SizedBox(height: 16),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: cols[2]),
+                const SizedBox(width: 16),
+                Expanded(child: cols[3]),
+              ]),
+            ]);
+          }
           return Column(children: [
-            Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-              Expanded(child: cols[0]),
-              const SizedBox(width: 16),
-              Expanded(child: cols[1]),
-            ]),
-            const SizedBox(height: 16),
-            Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-              Expanded(child: cols[2]),
-              const SizedBox(width: 16),
-              Expanded(child: cols[3]),
-            ]),
+            for (int i = 0; i < cols.length; i++) ...[
+              if (i > 0) const SizedBox(height: 16),
+              cols[i],
+            ]
           ]);
-        }
-        return Column(children: [
-          for (int i = 0; i < cols.length; i++) ...[
-            if (i > 0) const SizedBox(height: 16),
-            cols[i],
-          ]
-        ]);
-      }),
+        }),
+      ]),
+    );
+  }
+
+  Widget _detectedFromBanner() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF06D6A0).withOpacity(.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFF06D6A0).withOpacity(.25)),
+      ),
+      child: Row(children: [
+        const Icon(Icons.auto_awesome_rounded,
+            size: 15, color: Color(0xFF06D6A0)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text('Hardware auto-detected from $_detectedFromFile',
+              style: const TextStyle(
+                  color: Color(0xFF06D6A0),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600)),
+        ),
+        GestureDetector(
+          onTap: _resetDetectedHardware,
+          child: Text('Reset to defaults',
+              style: TextStyle(
+                  color: Colors.white.withOpacity(.4),
+                  fontSize: 11,
+                  decoration: TextDecoration.underline)),
+        ),
+      ]),
     );
   }
 
@@ -1014,14 +1228,13 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
             ? [
                 Text('No components defined',
                     style: TextStyle(
-                        color: Colors.white.withOpacity(.2),
-                        fontSize: 12))
+                        color: Colors.white.withOpacity(.2), fontSize: 12))
               ]
             : items.asMap().entries.map((e) {
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
                     color: color.withOpacity(.06),
                     borderRadius: BorderRadius.circular(9),
@@ -1032,8 +1245,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
                       width: 6,
                       height: 6,
                       decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: color.withOpacity(.7)),
+                          shape: BoxShape.circle, color: color.withOpacity(.7)),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -1073,8 +1285,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
         child: Column(children: [
           // toolbar
           Container(
-            padding: const EdgeInsets.symmetric(
-                horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
               color: Colors.white.withOpacity(.03),
@@ -1082,65 +1293,64 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
               border: Border.all(color: Colors.white.withOpacity(.06)),
             ),
             child: Row(children: [
-                Icon(Icons.folder_rounded,
-                    size: 13, color: Colors.white.withOpacity(.3)),
-                const SizedBox(width: 7),
-                Text('${widget.abbr.toLowerCase()}/',
-                    style: TextStyle(
-                        color: Colors.white.withOpacity(.35),
-                        fontSize: 12,
-                        fontFamily: 'monospace')),
-                const Spacer(),
-                if (_githubRepoUrl != null)
-                  GestureDetector(
-                    onTap: _loadingGithubFiles ? null : _loadGithubFiles,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(.06),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(children: [
-                        Icon(Icons.refresh,
-                            size: 12, color: Colors.white.withOpacity(.6)),
-                        const SizedBox(width: 4),
-                        Text('Refresh',
-                            style: TextStyle(
-                                color: Colors.white.withOpacity(.6),
-                                fontSize: 11)),
-                      ]),
+              Icon(Icons.folder_rounded,
+                  size: 13, color: Colors.white.withOpacity(.3)),
+              const SizedBox(width: 7),
+              Text('${widget.abbr.toLowerCase()}/',
+                  style: TextStyle(
+                      color: Colors.white.withOpacity(.35),
+                      fontSize: 12,
+                      fontFamily: 'monospace')),
+              const Spacer(),
+              if (_githubRepoUrl != null)
+                GestureDetector(
+                  onTap: _loadingGithubFiles ? null : _loadGithubFiles,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(.06),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                  )
-                else
-                  Text('${_files.length} files',
-                      style: TextStyle(
-                          color: Colors.white.withOpacity(.25),
-                          fontSize: 11)),
-              ]),
-            ),
-            if (_githubRepoUrl != null)
-              if (_loadingGithubFiles)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 18),
-                  child: Center(child: CircularProgressIndicator()),
+                    child: Row(children: [
+                      Icon(Icons.refresh,
+                          size: 12, color: Colors.white.withOpacity(.6)),
+                      const SizedBox(width: 4),
+                      Text('Refresh',
+                          style: TextStyle(
+                              color: Colors.white.withOpacity(.6),
+                              fontSize: 11)),
+                    ]),
+                  ),
                 )
-              else if (_githubFilesError != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 18),
-                  child: Text(_githubFilesError!,
-                      style: const TextStyle(color: Colors.white70)),
-                )
-              else if (_githubFileRows != null)
-                ..._githubFileRows!.map((f) => _fileRow(f))
               else
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 18),
-                  child: Text('GitHub repo connected. Tap Refresh to load files.',
-                      style: const TextStyle(color: Colors.white70)),
-                )
+                Text('${_files.length} files',
+                    style: TextStyle(
+                        color: Colors.white.withOpacity(.25), fontSize: 11)),
+            ]),
+          ),
+          if (_githubRepoUrl != null)
+            if (_loadingGithubFiles)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 18),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_githubFilesError != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: Text(_githubFilesError!,
+                    style: const TextStyle(color: Colors.white70)),
+              )
+            else if (_githubFileRows != null)
+              ..._githubFileRows!.map((f) => _fileRow(f))
             else
-              ..._files.map((f) => _fileRow(f)),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 18),
+                child: Text('GitHub repo connected. Tap Refresh to load files.',
+                    style: TextStyle(color: Colors.white70)),
+              )
+          else
+            ..._files.map((f) => _fileRow(f)),
         ]),
       ),
     );
@@ -1149,11 +1359,11 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
   Widget _fileRow(Map<String, String> f) {
     final ext = f['name']!.split('.').last;
     final (extColor, extIcon) = switch (ext) {
-      'ino'  => (const Color(0xFF00B4D8), Icons.developer_board_rounded),
-      'cpp'  => (const Color(0xFF7B2FFF), Icons.code_rounded),
-      'h'    => (const Color(0xFFFFD166), Icons.integration_instructions_rounded),
-      'py'   => (const Color(0xFF06D6A0), Icons.code_rounded),
-      _      => (Colors.white38, Icons.insert_drive_file_rounded),
+      'ino' => (const Color(0xFF00B4D8), Icons.developer_board_rounded),
+      'cpp' => (const Color(0xFF7B2FFF), Icons.code_rounded),
+      'h' => (const Color(0xFFFFD166), Icons.integration_instructions_rounded),
+      'py' => (const Color(0xFF06D6A0), Icons.code_rounded),
+      _ => (Colors.white38, Icons.insert_drive_file_rounded),
     };
 
     return Container(
@@ -1179,22 +1389,20 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
         const SizedBox(width: 12),
         // name + version
         Expanded(
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(f['name']!,
-              overflow: TextOverflow.ellipsis,
-              maxLines: 1,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                fontFamily: 'monospace')),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    fontFamily: 'monospace')),
             const SizedBox(height: 2),
             Row(children: [
               Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 6, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                 decoration: BoxDecoration(
                   color: extColor.withOpacity(.1),
                   borderRadius: BorderRadius.circular(3),
@@ -1208,14 +1416,14 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
               const SizedBox(width: 8),
               Text(f['size']!,
                   style: TextStyle(
-                      color: Colors.white.withOpacity(.3),
-                      fontSize: 11)),
+                      color: Colors.white.withOpacity(.3), fontSize: 11)),
             ]),
           ]),
         ),
         // action buttons
-        _fileBtn(Icons.remove_red_eye_rounded, 'View',
-            Colors.white.withOpacity(.3), () {
+        _fileBtn(
+            Icons.remove_red_eye_rounded, 'View', Colors.white.withOpacity(.3),
+            () {
           final isRemote = f['ver'] == 'remote' || _githubRepoUrl != null;
           if (isRemote && _githubRepoUrl != null) {
             Navigator.push(
@@ -1224,30 +1432,44 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
                 builder: (_) => CodeEditorPage(
                     fileName: f['name']!,
                     projectId: widget.projectId,
-                    remotePath: f['name']),
+                    remotePath: f['name'],
+                    viewOnly: true),
               ),
             );
           } else {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => CodeEditorPage(fileName: f['name']!),
+                builder: (_) =>
+                    CodeEditorPage(fileName: f['name']!, viewOnly: true),
               ),
             );
           }
         }),
         const SizedBox(width: 6),
         _fileBtn(Icons.edit_rounded, 'Edit', widget.accent, () {
+          final isRemote = f['ver'] == 'remote' || _githubRepoUrl != null;
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => CodeEditorPage(fileName: f['name']!),
+              builder: (_) => isRemote && _githubRepoUrl != null
+                  ? CodeEditorPage(
+                      fileName: f['name']!,
+                      projectId: widget.projectId,
+                      remotePath: f['name'],
+                      board: _selectedBoard,
+                      port: _selectedPort,
+                    )
+                  : CodeEditorPage(
+                      fileName: f['name']!,
+                      board: _selectedBoard,
+                      port: _selectedPort,
+                    ),
             ),
           );
         }),
         const SizedBox(width: 6),
-        _fileBtn(Icons.play_arrow_rounded, 'Run',
-            const Color(0xFF06D6A0), () {
+        _fileBtn(Icons.play_arrow_rounded, 'Run', const Color(0xFF06D6A0), () {
           final isRemote = f['ver'] == 'remote' || _githubRepoUrl != null;
           final page = CodeEditorPage(
             fileName: f['name']!,
@@ -1278,12 +1500,19 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
             );
           }
         }),
+        if (_githubRepoUrl != null && (ext == 'ino' || ext == 'py')) ...[
+          const SizedBox(width: 6),
+          _fileBtn(
+              _hwDetectBusy ? Icons.hourglass_top_rounded : Icons.auto_awesome_rounded,
+              'Detect Hardware',
+              const Color(0xFF00D4FF),
+              _hwDetectBusy ? () {} : () => _detectHardwareFromFile(f['name']!)),
+        ],
       ]),
     );
   }
 
-  Widget _fileBtn(
-      IconData icon, String tip, Color color, VoidCallback onTap) {
+  Widget _fileBtn(IconData icon, String tip, Color color, VoidCallback onTap) {
     return Tooltip(
       message: tip,
       child: GestureDetector(
@@ -1316,16 +1545,14 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
             final isLast = i == _activityLog.length - 1;
             final (actColor, actIcon) = switch (act['icon']) {
               'upload' => (const Color(0xFF00D4FF), Icons.upload_rounded),
-              'edit'   => (const Color(0xFFFFD166), Icons.edit_rounded),
-              'flash'  => (const Color(0xFF7B2FFF), Icons.bolt_rounded),
+              'edit' => (const Color(0xFFFFD166), Icons.edit_rounded),
+              'flash' => (const Color(0xFF7B2FFF), Icons.bolt_rounded),
               'branch' => (const Color(0xFF06D6A0), Icons.account_tree_rounded),
-              'merge'  => (const Color(0xFFFF8C42), Icons.merge_rounded),
-              _        => (widget.accent, Icons.rocket_launch_rounded),
+              'merge' => (const Color(0xFFFF8C42), Icons.merge_rounded),
+              _ => (widget.accent, Icons.rocket_launch_rounded),
             };
 
-            return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               // timeline column
               Column(children: [
                 Container(
@@ -1334,8 +1561,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: actColor.withOpacity(.12),
-                    border:
-                        Border.all(color: actColor.withOpacity(.3)),
+                    border: Border.all(color: actColor.withOpacity(.3)),
                   ),
                   child: Icon(actIcon, size: 14, color: actColor),
                 ),
@@ -1349,10 +1575,7 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [
-                          actColor.withOpacity(.3),
-                          Colors.transparent
-                        ],
+                        colors: [actColor.withOpacity(.3), Colors.transparent],
                       ),
                     ),
                   ),
@@ -1365,49 +1588,49 @@ class _ProjectDetailsPageState extends State<ProjectDetailsPage>
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                    Text(act['action']!,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 3),
-                    Row(children: [
-                      Container(
-                        width: 16,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(colors: [
-                            widget.accent,
-                            widget.accent.withOpacity(.5)
-                          ]),
-                        ),
-                        child: Center(
-                          child: Text(
-                            act['who']![0],
+                        Text(act['action']!,
                             style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 8,
-                                fontWeight: FontWeight.w800),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 3),
+                        Row(children: [
+                          Container(
+                            width: 16,
+                            height: 16,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(colors: [
+                                widget.accent,
+                                widget.accent.withOpacity(.5)
+                              ]),
+                            ),
+                            child: Center(
+                              child: Text(
+                                act['who']![0],
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 8,
+                                    fontWeight: FontWeight.w800),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(act['who']!,
-                          style: TextStyle(
-                              color: Colors.white.withOpacity(.45),
-                              fontSize: 11)),
-                      const SizedBox(width: 8),
-                      Text('·',
-                          style: TextStyle(
-                              color: Colors.white.withOpacity(.2))),
-                      const SizedBox(width: 8),
-                      Text(act['time']!,
-                          style: TextStyle(
-                              color: Colors.white.withOpacity(.3),
-                              fontSize: 11)),
-                    ]),
-                  ]),
+                          const SizedBox(width: 6),
+                          Text(act['who']!,
+                              style: TextStyle(
+                                  color: Colors.white.withOpacity(.45),
+                                  fontSize: 11)),
+                          const SizedBox(width: 8),
+                          Text('·',
+                              style: TextStyle(
+                                  color: Colors.white.withOpacity(.2))),
+                          const SizedBox(width: 8),
+                          Text(act['time']!,
+                              style: TextStyle(
+                                  color: Colors.white.withOpacity(.3),
+                                  fontSize: 11)),
+                        ]),
+                      ]),
                 ),
               ),
             ]);

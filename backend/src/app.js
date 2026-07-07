@@ -1,68 +1,82 @@
-const express = require('express');
-const cors = require('cors');
-const dotenv = require('dotenv');
-const { Sequelize } = require('sequelize');
-const http = require('http');
-const { Server } = require('socket.io');
+const express = require("express");
+const cors = require("cors");
+const dotenv = require("dotenv");
+const path = require("path");
+const { Sequelize } = require("sequelize");
+const http = require("http");
+const { Server } = require("socket.io");
 
-dotenv.config();
+// Load .env
+dotenv.config({
+  path: path.join(__dirname, "../.env"),
+});
 
 const app = express();
 const server = http.createServer(app);
+
+// Socket.IO
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin: "*",
+    methods: ["GET", "POST"],
   },
 });
 
-app.set('io', io);
+app.set("io", io);
+
+// Middleware
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Database Connection
 const sequelize = new Sequelize(
-  process.env.DB_NAME || 'iot_platform_db',
-  process.env.DB_USER || 'root',
-  process.env.DB_PASSWORD || '',
+  process.env.DB_NAME,
+  process.env.DB_USER,
+  process.env.DB_PASSWORD,
   {
-    host: process.env.DB_HOST || 'localhost',
-    dialect: 'mysql',
+    host: process.env.DB_HOST,
+    dialect: "mysql",
+    logging: false,
   }
 );
 
-// Basic Route
-app.get('/', (req, res) => {
-  res.send('IoT Platform Backend API is running...');
+// Test Database Connection
+sequelize
+  .authenticate()
+  .then(() => {
+    console.log("✅ Database connected successfully.");
+  })
+  .catch((err) => {
+    console.error("❌ Database connection failed:");
+    console.error(err.message);
+  });
+
+// Home Route
+app.get("/", (req, res) => {
+  res.send("IoT Platform Backend API is Running...");
 });
 
-// Import Routes
-const authRoutes = require('./routes/auth.routes');
-const projectRoutes = require('./routes/project.routes');
-const githubRoutes = require('./routes/github.routes');
-const realtimeRoutes = require('./routes/realtime.routes');
+// Routes
+app.use("/api/auth", require("./routes/auth.routes"));
+app.use("/api/projects", require("./routes/project.routes"));
+app.use("/api/projects", require("./routes/github.routes"));
+app.use("/api/realtime", require("./routes/realtime.routes"));
+app.use("/api/arduino", require("./routes/arduino.routes"));
+app.use("/", require("./routes/realtime.routes"));
 
-app.use('/api/auth', authRoutes);
-app.use('/api/projects', projectRoutes);
-app.use('/api/projects', githubRoutes);
-app.use('/api/realtime', realtimeRoutes);
-app.use('/', realtimeRoutes);
+// Socket Connection
+io.on("connection", (socket) => {
+  console.log("Client Connected:", socket.id);
 
-io.on('connection', (socket) => {
-  console.log(`Realtime client connected: ${socket.id}`);
-  socket.on('disconnect', () => {
-    console.log(`Realtime client disconnected: ${socket.id}`);
+  socket.on("disconnect", () => {
+    console.log("Client Disconnected:", socket.id);
   });
 });
 
+// Start Server
 const PORT = process.env.PORT || 5000;
 
-server.listen(PORT, async () => {
-  console.log(`Server is running on port ${PORT}`);
-  try {
-    await sequelize.authenticate();
-    console.log('Database connection has been established successfully.');
-  } catch (error) {
-    console.error('Unable to connect to the database:', error);
-  }
+server.listen(PORT, () => {
+  console.log(`🚀 Server running on http://localhost:${PORT}`);
 });

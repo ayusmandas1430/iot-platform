@@ -1,5 +1,9 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../services/github_api.dart';
 import 'mcu_data.dart';
+import 'sketch_parser.dart';
 
 class PinMappingPage extends StatefulWidget {
   const PinMappingPage({super.key});
@@ -13,9 +17,12 @@ class _PinMappingPageState extends State<PinMappingPage>
   int? _familyIdx;
   String? _model;
   int? _expandedRow;
+  bool _uploadBusy = false;
 
-  // assignments: 'FamilyName|ModelName|PinName' → component map
-  final Map<String, Map<String, dynamic>> _assignments = {};
+  // assignments: 'FamilyName|ModelName|PinName' → components on that pin.
+  // Most pins hold at most one, but GND/VCC pins commonly carry several when
+  // multiple sensors share the same ground/power rail.
+  final Map<String, List<Map<String, dynamic>>> _assignments = {};
 
   // fade animation when content changes
   late final AnimationController _fadeCtrl = AnimationController(
@@ -57,16 +64,267 @@ class _PinMappingPageState extends State<PinMappingPage>
 
   void _assign(PinRow pin, Map<String, dynamic> comp) {
     setState(() {
-      _assignments[_assignKey(pin.pin)] = comp;
+      final list = _assignments.putIfAbsent(_assignKey(pin.pin), () => []);
+      final name = comp['name'] as String;
+      if (!list.any((c) => c['name'] == name)) list.add(comp);
       _expandedRow = null;
     });
   }
 
-  void _clearAssignment(PinRow pin) {
+  void _clearComponent(PinRow pin, Map<String, dynamic> comp) {
     setState(() {
-      _assignments.remove(_assignKey(pin.pin));
+      final key = _assignKey(pin.pin);
+      final list = _assignments[key];
+      if (list == null) return;
+      list.removeWhere((c) => c['name'] == comp['name']);
+      if (list.isEmpty) _assignments.remove(key);
       _expandedRow = null;
     });
+  }
+
+  // ── Sketch upload / auto-detection ────────────────────────────────────────
+
+  void _toast(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      backgroundColor: isError ? const Color(0xFFFF4D6D) : const Color(0xFF06D6A0),
+    ));
+  }
+
+  IconData _iconForTag(String tag) => switch (tag) {
+        'Sensor' => Icons.sensors_rounded,
+        'Actuator' => Icons.settings_input_component_rounded,
+        'Output' => Icons.lightbulb_outline_rounded,
+        'Module' => Icons.developer_board_rounded,
+        _ => Icons.extension_rounded,
+      };
+
+  Future<void> _showUploadMenu() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0D1B2E),
+        title: const Text('Upload Sketch',
+            style: TextStyle(color: Colors.white, fontSize: 15)),
+        content: const Text(
+          'Upload an Arduino (.ino/.cpp/.h) or Raspberry Pi (.py) file and '
+          'the board, pins, and sensors it uses will be auto-selected.',
+          style: TextStyle(color: Colors.white60, fontSize: 12.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'device'),
+            child: const Text('Browse device'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'github'),
+            child: const Text('Paste GitHub link'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (choice == 'device') {
+      await _pickFromDevice();
+    } else if (choice == 'github') {
+      await _pickFromGithubLink();
+    }
+  }
+
+  Future<void> _pickFromDevice() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['ino', 'cpp', 'h', 'c', 'py'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final file = result.files.first;
+    final bytes = file.bytes;
+    if (bytes == null) {
+      _toast('Could not read selected file', isError: true);
+      return;
+    }
+    await _processSource(utf8.decode(bytes, allowMalformed: true), file.name);
+  }
+
+  Future<void> _pickFromGithubLink() async {
+    final controller = TextEditingController();
+    final link = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0D1B2E),
+        title: const Text('Paste GitHub file link',
+            style: TextStyle(color: Colors.white, fontSize: 15)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            hintText: 'https://github.com/owner/repo/blob/main/main.ino',
+            hintStyle: TextStyle(color: Colors.white38),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+              child: const Text('Fetch')),
+        ],
+      ),
+    );
+    if (link == null || link.isEmpty) return;
+    setState(() => _uploadBusy = true);
+    try {
+      final source = await GithubApi.fetchPublicRawFile(link);
+      final fileName = link.split('/').last.split('?').first;
+      await _processSource(source, fileName.isEmpty ? 'sketch.ino' : fileName);
+    } catch (e) {
+      _toast('Could not fetch file: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _uploadBusy = false);
+    }
+  }
+
+  Future<void> _processSource(String source, String fileName) async {
+    setState(() => _uploadBusy = true);
+    try {
+      final ext = fileName.contains('.') ? fileName.split('.').last.toLowerCase() : '';
+      final parsed = ext == 'py'
+          ? parsePySource(source, fileNameHint: fileName)
+          : parseInoSource(source, fileNameHint: fileName);
+      _applyParsedSketch(parsed, fileName);
+    } catch (e) {
+      _toast('Could not parse $fileName: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _uploadBusy = false);
+    }
+  }
+
+  void _applyParsedSketch(ParsedSketch parsed, String fileName) {
+    final familyIdx = mcuFamilies.indexWhere((f) => f.name == parsed.family);
+    if (familyIdx == -1) {
+      _toast('Detected an unsupported family: ${parsed.family}', isError: true);
+      return;
+    }
+    _selectFamily(familyIdx);
+    _selectModel(parsed.model);
+
+    final newlyCreated = <String>{};
+    for (final a in parsed.assignments) {
+      if (a.isNew && addCustomComponent(a.componentName, a.tag, icon: _iconForTag(a.tag))) {
+        newlyCreated.add(a.componentName);
+      }
+    }
+
+    setState(() {
+      for (final a in parsed.assignments) {
+        final comp = componentCatalogue.firstWhere(
+          (c) => c['name'] == a.componentName,
+          orElse: () => {
+            'name': a.componentName,
+            'icon': _iconForTag(a.tag),
+            'tag': a.tag,
+          },
+        );
+        final list = _assignments.putIfAbsent(_assignKey(a.pinName), () => []);
+        if (!list.any((c) => c['name'] == comp['name'])) list.add(comp);
+      }
+    });
+
+    _showParseSummary(parsed, fileName, newlyCreated);
+  }
+
+  void _showParseSummary(
+      ParsedSketch parsed, String fileName, Set<String> newlyCreated) {
+    if (!mounted) return;
+    final pinCount = parsed.assignments.map((a) => a.pinName).toSet().length;
+    final confidenceLabel = parsed.confidence >= 0.7
+        ? 'high confidence'
+        : parsed.confidence >= 0.5
+            ? 'medium confidence'
+            : 'low confidence — please verify';
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0D1B2E),
+        title: const Row(children: [
+          Icon(Icons.auto_awesome_rounded,
+              color: Color(0xFF00D4FF), size: 18),
+          SizedBox(width: 8),
+          Text('Sketch analyzed',
+              style: TextStyle(color: Colors.white, fontSize: 15)),
+        ]),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(fileName, style: const TextStyle(color: Colors.white38, fontSize: 11)),
+              const SizedBox(height: 10),
+              Text('Detected board: ${parsed.family} / ${parsed.model} ($confidenceLabel)',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+              const SizedBox(height: 6),
+              Text('$pinCount pin(s) auto-mapped, including inferred GND/power pins.',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+              if (newlyCreated.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text('New components created: ${newlyCreated.join(', ')}',
+                    style: const TextStyle(color: Color(0xFF06D6A0), fontSize: 12.5)),
+              ],
+              if (parsed.warnings.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(parsed.warnings.join('\n'),
+                    style: const TextStyle(color: Color(0xFFFFD166), fontSize: 11.5)),
+              ],
+              const SizedBox(height: 10),
+              const Text(
+                "Guessed wrong? Just pick the correct board from the left panel.",
+                style: TextStyle(color: Colors.white38, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Got it')),
+        ],
+      ),
+    );
+  }
+
+  Widget _uploadButton() {
+    return GestureDetector(
+      onTap: _uploadBusy ? null : _showUploadMenu,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          gradient: const LinearGradient(
+              colors: [Color(0xFF00D4FF), Color(0xFF7B2FFF)]),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (_uploadBusy)
+            const SizedBox(
+                width: 13,
+                height: 13,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+          else
+            const Icon(Icons.upload_file_rounded, size: 14, color: Colors.black),
+          const SizedBox(width: 7),
+          const Text('Upload Sketch',
+              style: TextStyle(
+                  color: Colors.black,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700)),
+        ]),
+      ),
+    );
   }
 
   @override
@@ -114,7 +372,7 @@ class _PinMappingPageState extends State<PinMappingPage>
             border: Border(
                 bottom: BorderSide(color: Colors.white.withOpacity(0.07))),
           ),
-          child: Row(children: const [
+          child: const Row(children: [
             Icon(Icons.memory_rounded, size: 18, color: Color(0xFF00D4FF)),
             SizedBox(width: 10),
             Text('MCU Families',
@@ -311,6 +569,8 @@ class _PinMappingPageState extends State<PinMappingPage>
               ),
             ],
             const Spacer(),
+            _uploadButton(),
+            const SizedBox(width: 14),
             Text('${pins.length} pins',
                 style: const TextStyle(
                     color: Colors.white30, fontSize: 12)),
@@ -321,7 +581,7 @@ class _PinMappingPageState extends State<PinMappingPage>
           padding:
               const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
           color: Colors.white.withOpacity(.018),
-          child: Row(children: const [
+          child: const Row(children: [
             _ColHead('PIN', 3),
             _ColHead('TYPE', 3),
             _ColHead('FUNCTIONS', 7),
@@ -346,7 +606,7 @@ class _PinMappingPageState extends State<PinMappingPage>
 
   // ── PIN ROW ────────────────────────────────────────────────────────────────
   Widget _buildPinRow(
-      PinRow pin, Map<String, dynamic>? comp, bool expanded, int idx) {
+      PinRow pin, List<Map<String, dynamic>>? comps, bool expanded, int idx) {
     return Column(children: [
       GestureDetector(
         onTap: () => _toggleRow(idx),
@@ -414,8 +674,8 @@ class _PinMappingPageState extends State<PinMappingPage>
             // COMPONENT
             Expanded(
               flex: 6,
-              child: comp != null
-                  ? _assignedChip(comp, pin)
+              child: (comps != null && comps.isNotEmpty)
+                  ? _assignedChips(comps, pin)
                   : _unassignedHint(expanded),
             ),
           ]),
@@ -427,7 +687,22 @@ class _PinMappingPageState extends State<PinMappingPage>
     ]);
   }
 
-  Widget _assignedChip(Map<String, dynamic> comp, PinRow pin) {
+  Widget _assignedChips(List<Map<String, dynamic>> comps, PinRow pin) {
+    if (comps.length == 1) return _assignedChip(comps.first, pin);
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: comps.map((comp) {
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 130),
+          child: _assignedChip(comp, pin, compact: true),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _assignedChip(Map<String, dynamic> comp, PinRow pin,
+      {bool compact = false}) {
     final tag = comp['tag'] as String;
     final c = tag == 'Sensor'
         ? const Color(0xFF00D4FF)
@@ -436,23 +711,34 @@ class _PinMappingPageState extends State<PinMappingPage>
             : tag == 'Output'
                 ? const Color(0xFF7B2FFF)
                 : const Color(0xFF06D6A0);
-    return Row(children: [
-      Icon(comp['icon'] as IconData, size: 14, color: c),
+    final row = Row(children: [
+      Icon(comp['icon'] as IconData, size: compact ? 11 : 14, color: c),
       const SizedBox(width: 6),
       Expanded(
         child: Text(comp['name'] as String,
-            style: const TextStyle(color: Colors.white70, fontSize: 11),
+            style: TextStyle(
+                color: Colors.white70, fontSize: compact ? 10 : 11),
             overflow: TextOverflow.ellipsis),
       ),
       GestureDetector(
-        onTap: () => _clearAssignment(pin),
-        child: const Padding(
-          padding: EdgeInsets.only(left: 4),
+        onTap: () => _clearComponent(pin, comp),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 4),
           child: Icon(Icons.close_rounded,
-              size: 13, color: Colors.white24),
+              size: compact ? 11 : 13, color: Colors.white24),
         ),
       ),
     ]);
+    if (!compact) return row;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: c.withOpacity(.08),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: c.withOpacity(.2)),
+      ),
+      child: row,
+    );
   }
 
   Widget _unassignedHint(bool expanded) {
@@ -552,6 +838,11 @@ class _PinMappingPageState extends State<PinMappingPage>
         const SizedBox(height: 16),
         const Text('← Left panel',
             style: TextStyle(color: Colors.white24, fontSize: 12)),
+        const SizedBox(height: 20),
+        _uploadButton(),
+        const SizedBox(height: 8),
+        const Text('or upload a .ino / .py file to auto-select it',
+            style: TextStyle(color: Colors.white24, fontSize: 11)),
       ]),
     );
   }

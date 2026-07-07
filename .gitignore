@@ -3,6 +3,7 @@ build/
 dist/
 .env
 backend/.env
+backend/compilecode/
 *.pyc
 __pycache__/
 .dart_tool/

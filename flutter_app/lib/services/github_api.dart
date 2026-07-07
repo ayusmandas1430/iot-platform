@@ -75,4 +75,32 @@ class GithubApi {
     }
     return body;
   }
+
+  /// Fetches a single **public** file directly from GitHub, given either a
+  /// normal `github.com/.../blob/...` link or an already-raw URL. Unlike the
+  /// rest of this client, this talks straight to GitHub (no backend, no
+  /// token) — it's for one-off "paste a link to a sketch" uploads, separate
+  /// from the authenticated /github/* project-repo flow above.
+  static Future<String> fetchPublicRawFile(String urlOrLink) async {
+    final raw = _toRawUrl(urlOrLink.trim());
+    final res = await http.get(Uri.parse(raw));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Could not fetch file (HTTP ${res.statusCode})');
+    }
+    return res.body;
+  }
+
+  static String _toRawUrl(String url) {
+    final blobMatch = RegExp(
+      r'^https?://github\.com/([^/]+)/([^/]+)/blob/([^/]+)/(.+)$',
+    ).firstMatch(url);
+    if (blobMatch != null) {
+      final owner = blobMatch.group(1);
+      final repo = blobMatch.group(2);
+      final ref = blobMatch.group(3);
+      final path = blobMatch.group(4);
+      return 'https://raw.githubusercontent.com/$owner/$repo/$ref/$path';
+    }
+    return url;
+  }
 }
